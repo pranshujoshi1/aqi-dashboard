@@ -186,9 +186,15 @@ def fetch(path, **params):
         return None
 
 
+def parse_ts(series):
+    """Backend ke saare timestamp formats (microseconds ke saath ya bina) ko IST mein badalta hai."""
+    return (pd.to_datetime(series, format="ISO8601", utc=True, errors="coerce")
+            .dt.tz_convert("Asia/Kolkata")
+            .dt.tz_localize(None))
+
+
 def to_ist(ts):
-    """Backend timestamps (naive or with offset) ko IST mein convert karo."""
-    return pd.to_datetime(ts, utc=True, format="ISO8601").tz_convert("Asia/Kolkata")
+    return pd.to_datetime(ts, format="ISO8601", utc=True).tz_convert("Asia/Kolkata")
 
 
 def aq_level(gas):
@@ -329,9 +335,8 @@ def charts():
         return
 
     df = pd.DataFrame(rows)
-    df["ts"] = (pd.to_datetime(df["ts"], utc=True, format="ISO8601")
-                .dt.tz_convert("Asia/Kolkata").dt.tz_localize(None))
-    df = df.set_index("ts").sort_index()
+    df["ts"] = parse_ts(df["ts"])
+    df = df.dropna(subset=["ts"]).set_index("ts").sort_index()
 
     cutoff = pd.Timestamp.now(
         tz="Asia/Kolkata").tz_localize(None) - pd.Timedelta(hours=hours)
