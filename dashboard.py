@@ -8,7 +8,8 @@ import streamlit as st
 # Configuration
 # =====================================================================
 try:
-    API = st.secrets["API_URL"]            # set in Streamlit Cloud -> Settings -> Secrets
+    # set in Streamlit Cloud -> Settings -> Secrets
+    API = st.secrets["API_URL"]
 except Exception:
     API = "http://localhost:8000"          # local backend when running on a laptop
 
@@ -18,7 +19,8 @@ TITLE = "AQI Monitoring System"
 TEAM = ""   # optional, e.g. "Developed by: Name 1, Name 2 | Guide: Prof. Name"
 
 GAS_GOOD = 1000         # below this ADC value the air is shown as "Good"
-GAS_LIMIT = 1500        # at or above this value an alert is raised (same as firmware)
+# at or above this value an alert is raised (same as firmware)
+GAS_LIMIT = 1500
 TEMP_LIMIT = 32.0       # temperature alert threshold in degrees C
 OFFLINE_MIN = 5         # device is "offline" if no data for this many minutes
 
@@ -185,8 +187,8 @@ def fetch(path, **params):
 
 
 def to_ist(ts):
-    """Backend timestamps are naive UTC strings; convert to Indian Standard Time."""
-    return pd.to_datetime(ts).tz_localize("UTC").tz_convert("Asia/Kolkata")
+    """Backend timestamps (naive or with offset) ko IST mein convert karo."""
+    return pd.to_datetime(ts, utc=True, format="ISO8601").tz_convert("Asia/Kolkata")
 
 
 def aq_level(gas):
@@ -241,13 +243,14 @@ def live_cards():
     if latest is None:
         st.markdown(
             banner("info", "🔄", "Connecting to the server. It can take up to a minute to wake up. "
-                                 "Retrying automatically..."),
+                   "Retrying automatically..."),
             unsafe_allow_html=True,
         )
         return
     if not latest:
         st.markdown(
-            banner("info", "⏳", "No data yet. Waiting for the sensor device to send its first reading."),
+            banner(
+                "info", "⏳", "No data yet. Waiting for the sensor device to send its first reading."),
             unsafe_allow_html=True,
         )
         return
@@ -260,7 +263,8 @@ def live_cards():
     level, level_color = aq_level(gas)
 
     last_ts = to_ist(latest["ts"])
-    age_min = (pd.Timestamp.now(tz="Asia/Kolkata") - last_ts).total_seconds() / 60
+    age_min = (pd.Timestamp.now(tz="Asia/Kolkata") -
+               last_ts).total_seconds() / 60
     offline = age_min > OFFLINE_MIN
 
     pill = ("<span class='pill off'><span class='dot'></span>OFFLINE</span>" if offline
@@ -274,13 +278,15 @@ def live_cards():
     temp_high = dht_ok and temp >= TEMP_LIMIT
     if offline:
         out += banner("bad", "⚠️", f"The device has not sent data for {round(age_min)} minutes. "
-                                    "Please check its power and WiFi connection.")
+                      "Please check its power and WiFi connection.")
     elif gas_high and temp_high:
-        out += banner("bad", "🚨", "Alert: gas level and temperature are both above the safe limits.")
+        out += banner("bad", "🚨",
+                      "Alert: gas level and temperature are both above the safe limits.")
     elif gas_high:
         out += banner("bad", "🚨", "Alert: gas level is above the safe limit.")
     elif temp_high:
-        out += banner("bad", "🚨", "Alert: temperature is above the safe limit.")
+        out += banner("bad", "🚨",
+                      "Alert: temperature is above the safe limit.")
     else:
         out += banner("ok", "✅", "All parameters are within normal limits.")
 
@@ -314,18 +320,21 @@ def charts():
     hours, limit, rule = RANGES[st.session_state.get("range", "6 Hours")]
     rows = fetch("/history", limit=limit)
     if rows is None:
-        st.markdown(banner("info", "🔄", "Loading history..."), unsafe_allow_html=True)
+        st.markdown(banner("info", "🔄", "Loading history..."),
+                    unsafe_allow_html=True)
         return
     if not rows:
-        st.markdown(banner("info", "📈", "No history available yet."), unsafe_allow_html=True)
+        st.markdown(banner("info", "📈", "No history available yet."),
+                    unsafe_allow_html=True)
         return
 
     df = pd.DataFrame(rows)
-    df["ts"] = (pd.to_datetime(df["ts"]).dt.tz_localize("UTC")
+    df["ts"] = (pd.to_datetime(df["ts"], utc=True, format="ISO8601")
                 .dt.tz_convert("Asia/Kolkata").dt.tz_localize(None))
     df = df.set_index("ts").sort_index()
 
-    cutoff = pd.Timestamp.now(tz="Asia/Kolkata").tz_localize(None) - pd.Timedelta(hours=hours)
+    cutoff = pd.Timestamp.now(
+        tz="Asia/Kolkata").tz_localize(None) - pd.Timedelta(hours=hours)
     df = df[df.index >= cutoff]
     if df.empty:
         st.markdown(banner("info", "📈", "No readings in the selected time range."),
@@ -353,16 +362,19 @@ def charts():
 
     gas_df = num[["gas_adc"]].rename(columns={"gas_adc": "Gas level (ADC)"})
     gas_df["Alert limit"] = GAS_LIMIT
-    st.markdown("<div class='section'>Gas Level (MQ-135)</div>", unsafe_allow_html=True)
+    st.markdown("<div class='section'>Gas Level (MQ-135)</div>",
+                unsafe_allow_html=True)
     st.line_chart(gas_df, color=["#2563eb", "#ef4444"], height=300)
 
     left, right = st.columns(2)
     with left:
-        st.markdown("<div class='section'>Temperature (°C)</div>", unsafe_allow_html=True)
+        st.markdown("<div class='section'>Temperature (°C)</div>",
+                    unsafe_allow_html=True)
         st.area_chart(num[["temp"]].rename(columns={"temp": "Temperature (°C)"}),
                       color="#f97316", height=260)
     with right:
-        st.markdown("<div class='section'>Humidity (%)</div>", unsafe_allow_html=True)
+        st.markdown("<div class='section'>Humidity (%)</div>",
+                    unsafe_allow_html=True)
         st.area_chart(num[["hum"]].rename(columns={"hum": "Humidity (%)"}),
                       color="#06b6d4", height=260)
 
@@ -382,12 +394,13 @@ charts()
 # =====================================================================
 @st.fragment(run_every=30)
 def ml_insights():
-    st.markdown("<div class='section'>AI / ML Insights</div>", unsafe_allow_html=True)
+    st.markdown("<div class='section'>AI / ML Insights</div>",
+                unsafe_allow_html=True)
     pred = fetch("/predict")
     if not pred or not pred.get("ready"):
         st.markdown(
             banner("info", "🤖", "Forecasting and anomaly detection will activate automatically "
-                                 "once the ML model has been trained on enough real sensor data."),
+                   "once the ML model has been trained on enough real sensor data."),
             unsafe_allow_html=True,
         )
         return
@@ -411,12 +424,13 @@ def ml_insights():
               f"<span style='color:{an_color}'>{'Detected' if anomaly else 'Normal'}</span>", "",
               f"Anomaly score {pred['anomaly_score']:.3f}", an_color)
     )
-    st.markdown(f"<div class='kpi-grid three'>{cards}</div>", unsafe_allow_html=True)
+    st.markdown(
+        f"<div class='kpi-grid three'>{cards}</div>", unsafe_allow_html=True)
 
     if pred.get("stale_minutes", 0) > 15:
         st.markdown(
             banner("info", "ℹ️", f"This prediction is based on data that is {pred['stale_minutes']} "
-                                 "minutes old."),
+                   "minutes old."),
             unsafe_allow_html=True,
         )
     as_of = to_ist(pred["as_of"]).strftime("%d %b %Y, %I:%M %p")
