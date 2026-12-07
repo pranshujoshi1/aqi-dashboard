@@ -61,12 +61,19 @@ def live_section():
     c2.metric("Humidity", f"{hum} %")
     c3.metric("Gas (ADC)", gas)
     c4.metric("Gas level", f"{gas_pct} %")
-    st.caption(f"Device: {latest.get('device')} | Last update: {latest.get('ts')}")
+    last_ts = pd.to_datetime(latest["ts"]).tz_localize("UTC")
+    age_min = (pd.Timestamp.now(tz="UTC") - last_ts).total_seconds() / 60
+    if age_min > 5:
+        st.warning(f"⚠️ Device {round(age_min)} minute se data nahi bhej raha. "
+                   "Power ya WiFi check karo.")
+    st.caption(f"Device: {latest.get('device')} | Last update: "
+               f"{last_ts.tz_convert('Asia/Kolkata').strftime('%d %b %Y, %I:%M:%S %p')} IST")
 
     history = fetch("/history", limit=limit)
     if history:
         df = pd.DataFrame(history)
-        df["ts"] = pd.to_datetime(df["ts"])
+        df["ts"] = (pd.to_datetime(df["ts"]).dt.tz_localize("UTC")
+                    .dt.tz_convert("Asia/Kolkata").dt.tz_localize(None))
         df = df.set_index("ts")
 
         st.subheader("Gas level (MQ-135 ADC)")
