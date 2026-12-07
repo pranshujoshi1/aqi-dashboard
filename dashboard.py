@@ -32,6 +32,11 @@ RANGES = {
     "24 Hours": (24, 3000, "3min"),
 }
 
+ACK = ("We acknowledge the financial support provided by the Madhya Pradesh Council of Science and "
+       "Technology (MPCST) for carrying out this project module under the research project entitled "
+       "“Design and Development of an AI-IoT Integrated Air Quality Smart Surveillance System for "
+       "Indoor Environments with Actionable Feedback.”")
+
 st.set_page_config(
     page_title=f"PIEMR {CITY} | {TITLE}",
     page_icon="🌿",
@@ -162,6 +167,10 @@ header[data-testid="stHeader"] {background: transparent;}
     text-align: center; opacity: .65; font-size: .78rem; line-height: 1.7;
     margin-top: 2rem; padding-top: 1rem; border-top: 1px solid rgba(128,128,128,.25);
 }
+.footer .ack {
+    max-width: 900px; margin: 0 auto .9rem; font-size: .8rem; line-height: 1.6;
+    text-align: justify; text-align-last: center;
+}
 </style>
 """
 st.markdown(CSS, unsafe_allow_html=True)
@@ -187,7 +196,7 @@ def fetch(path, **params):
 
 
 def parse_ts(series):
-    """Backend ke saare timestamp formats (microseconds ke saath ya bina) ko IST mein badalta hai."""
+    """Backend timestamps (microseconds ke saath ya bina) ko IST mein badalta hai."""
     return (pd.to_datetime(series, format="ISO8601", utc=True, errors="coerce")
             .dt.tz_convert("Asia/Kolkata")
             .dt.tz_localize(None))
@@ -241,7 +250,7 @@ st.markdown(
 
 
 # =====================================================================
-# Live cards (refresh every 5 s, only this block reruns)
+# Live cards (refresh every 5 s)
 # =====================================================================
 @st.fragment(run_every=5)
 def live_cards():
@@ -255,8 +264,7 @@ def live_cards():
         return
     if not latest:
         st.markdown(
-            banner(
-                "info", "⏳", "No data yet. Waiting for the sensor device to send its first reading."),
+            banner("info", "⏳", "No data yet. Waiting for the sensor device to send its first reading."),
             unsafe_allow_html=True,
         )
         return
@@ -269,8 +277,7 @@ def live_cards():
     level, level_color = aq_level(gas)
 
     last_ts = to_ist(latest["ts"])
-    age_min = (pd.Timestamp.now(tz="Asia/Kolkata") -
-               last_ts).total_seconds() / 60
+    age_min = (pd.Timestamp.now(tz="Asia/Kolkata") - last_ts).total_seconds() / 60
     offline = age_min > OFFLINE_MIN
 
     pill = ("<span class='pill off'><span class='dot'></span>OFFLINE</span>" if offline
@@ -286,13 +293,11 @@ def live_cards():
         out += banner("bad", "⚠️", f"The device has not sent data for {round(age_min)} minutes. "
                       "Please check its power and WiFi connection.")
     elif gas_high and temp_high:
-        out += banner("bad", "🚨",
-                      "Alert: gas level and temperature are both above the safe limits.")
+        out += banner("bad", "🚨", "Alert: gas level and temperature are both above the safe limits.")
     elif gas_high:
         out += banner("bad", "🚨", "Alert: gas level is above the safe limit.")
     elif temp_high:
-        out += banner("bad", "🚨",
-                      "Alert: temperature is above the safe limit.")
+        out += banner("bad", "🚨", "Alert: temperature is above the safe limit.")
     else:
         out += banner("ok", "✅", "All parameters are within normal limits.")
 
@@ -326,24 +331,20 @@ def charts():
     hours, limit, rule = RANGES[st.session_state.get("range", "6 Hours")]
     rows = fetch("/history", limit=limit)
     if rows is None:
-        st.markdown(banner("info", "🔄", "Loading history..."),
-                    unsafe_allow_html=True)
+        st.markdown(banner("info", "🔄", "Loading history..."), unsafe_allow_html=True)
         return
     if not rows:
-        st.markdown(banner("info", "📈", "No history available yet."),
-                    unsafe_allow_html=True)
+        st.markdown(banner("info", "📈", "No history available yet."), unsafe_allow_html=True)
         return
 
     df = pd.DataFrame(rows)
     df["ts"] = parse_ts(df["ts"])
     df = df.dropna(subset=["ts"]).set_index("ts").sort_index()
 
-    cutoff = pd.Timestamp.now(
-        tz="Asia/Kolkata").tz_localize(None) - pd.Timedelta(hours=hours)
+    cutoff = pd.Timestamp.now(tz="Asia/Kolkata").tz_localize(None) - pd.Timedelta(hours=hours)
     df = df[df.index >= cutoff]
     if df.empty:
-        st.markdown(banner("info", "📈", "No readings in the selected time range."),
-                    unsafe_allow_html=True)
+        st.markdown(banner("info", "📈", "No readings in the selected time range."), unsafe_allow_html=True)
         return
 
     # Ignore temperature and humidity whenever the DHT11 reported an error
@@ -367,19 +368,16 @@ def charts():
 
     gas_df = num[["gas_adc"]].rename(columns={"gas_adc": "Gas level (ADC)"})
     gas_df["Alert limit"] = GAS_LIMIT
-    st.markdown("<div class='section'>Gas Level (MQ-135)</div>",
-                unsafe_allow_html=True)
+    st.markdown("<div class='section'>Gas Level (MQ-135)</div>", unsafe_allow_html=True)
     st.line_chart(gas_df, color=["#2563eb", "#ef4444"], height=300)
 
     left, right = st.columns(2)
     with left:
-        st.markdown("<div class='section'>Temperature (°C)</div>",
-                    unsafe_allow_html=True)
+        st.markdown("<div class='section'>Temperature (°C)</div>", unsafe_allow_html=True)
         st.area_chart(num[["temp"]].rename(columns={"temp": "Temperature (°C)"}),
                       color="#f97316", height=260)
     with right:
-        st.markdown("<div class='section'>Humidity (%)</div>",
-                    unsafe_allow_html=True)
+        st.markdown("<div class='section'>Humidity (%)</div>", unsafe_allow_html=True)
         st.area_chart(num[["hum"]].rename(columns={"hum": "Humidity (%)"}),
                       color="#06b6d4", height=260)
 
@@ -397,10 +395,53 @@ charts()
 # =====================================================================
 # ML insights (refresh every 30 s)
 # =====================================================================
+def model_panel():
+    """Active model aur dono algorithms ka comparison, jo pipeline.py se aata hai."""
+    info = fetch("/models") or {}
+    if not info:
+        return
+
+    fc_name = info.get("forecast", {}).get("algo", "-")
+    an_name = info.get("anomaly", {}).get("algo", "-")
+    trained = (to_ist(info["trained_at"]).strftime("%d %b %Y, %I:%M %p")
+               if info.get("trained_at") else "-")
+    st.markdown(
+        banner("info", "🧠",
+               f"Active forecast model: <b>{html.escape(fc_name)}</b> &nbsp;|&nbsp; "
+               f"Active anomaly model: <b>{html.escape(an_name)}</b>"),
+        unsafe_allow_html=True,
+    )
+    st.caption(f"Trained on {info.get('steps', '-')} steps of 5 minutes, {trained} IST. "
+               "Retrained automatically every day.")
+
+    ft = info.get("forecast_table") or {}
+    if ft:
+        t = (pd.DataFrame(ft).T.reset_index()
+             .rename(columns={"index": "Model", "mae": "Avg error (ADC)",
+                              "mae_std": "Variation across tests"})
+             .sort_values("Avg error (ADC)").reset_index(drop=True))
+        st.markdown("<div class='section'>Forecast model comparison (lower error is better)</div>",
+                    unsafe_allow_html=True)
+        st.dataframe(t, hide_index=True, use_container_width=True)
+
+    at = info.get("anomaly_table") or {}
+    if at:
+        t = (pd.DataFrame(at).T.reset_index()
+             .rename(columns={"index": "Model", "precision": "Precision",
+                              "recall": "Recall", "f1": "F1 score"})
+             .sort_values("F1 score", ascending=False).reset_index(drop=True))
+        st.markdown("<div class='section'>Anomaly model comparison (higher F1 is better)</div>",
+                    unsafe_allow_html=True)
+        st.dataframe(t, hide_index=True, use_container_width=True)
+        st.caption("Anomaly models are checked on spikes injected into held-out data, "
+                   "so treat this as a sanity check.")
+
+
 @st.fragment(run_every=30)
 def ml_insights():
-    st.markdown("<div class='section'>AI / ML Insights</div>",
-                unsafe_allow_html=True)
+    st.markdown("<div class='section'>AI / ML Insights</div>", unsafe_allow_html=True)
+    model_panel()
+
     pred = fetch("/predict")
     if not pred or not pred.get("ready"):
         st.markdown(
@@ -429,8 +470,7 @@ def ml_insights():
               f"<span style='color:{an_color}'>{'Detected' if anomaly else 'Normal'}</span>", "",
               f"Anomaly score {pred['anomaly_score']:.3f}", an_color)
     )
-    st.markdown(
-        f"<div class='kpi-grid three'>{cards}</div>", unsafe_allow_html=True)
+    st.markdown(f"<div class='kpi-grid three'>{cards}</div>", unsafe_allow_html=True)
 
     if pred.get("stale_minutes", 0) > 15:
         st.markdown(
@@ -439,18 +479,18 @@ def ml_insights():
             unsafe_allow_html=True,
         )
     as_of = to_ist(pred["as_of"]).strftime("%d %b %Y, %I:%M %p")
-    st.caption(f"Models: Random Forest (forecast) and Isolation Forest (anomaly detection) "
-               f"• Based on data up to {as_of} IST")
+    st.caption(f"Based on data up to {as_of} IST.")
 
 
 ml_insights()
 
 # =====================================================================
-# Footer
+# Footer with the MPCST acknowledgement
 # =====================================================================
 team_line = f"<br>{html.escape(TEAM)}" if TEAM else ""
 st.markdown(
     "<div class='footer'>"
+    f"<p class='ack'>{html.escape(ACK)}</p>"
     f"<b>{html.escape(INSTITUTE)}, {html.escape(CITY)}</b><br>"
     "IoT based air quality monitoring • ESP32 • MQ-135 • DHT11 • FastAPI • MongoDB • scikit-learn"
     f"{team_line}<br>"
